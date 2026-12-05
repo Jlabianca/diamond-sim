@@ -17,6 +17,7 @@ Pick a matchup and you can:
   - **Correlation**: the ratio of the two. Above 1× means the legs help each other (a team's ML and its hitters' overs); below 1× means they work against each other (a team's ML and the opposing starter's strikeouts).
   - **Fair odds and expected value** against each leg's book odds, or the book's same-game parlay price.
   - **Sharpen** re-runs every game 20,000 times for a tighter estimate. The slip is saved in your browser.
+- **Ask the Council**: on the Projections tab (after a run) and in the parlay slip, opens [AI Council](https://jlabianca.github.io/ai-council/) with the model's numbers attached (starters' projections, win chances, run line, total, F5, NRFI, top bats, or the parlay's leg-by-leg prices), so Claude, ChatGPT, Perplexity, Gemini and Muse research the game and weigh in against the sim.
 - **Player cards**: click any player's name (props table, box score, at-bat panel, lineups) for his recent form. Pick a stat and a line, and the card shows:
   - hit rates over that line for his last 5, 10 and 20 games, plus a game-by-game chart against the line;
   - his full recent game log, including which starter he faced and where he hit in the order;

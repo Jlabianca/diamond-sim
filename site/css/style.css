@@ -220,3 +220,8 @@ table.pc-t tr.hitrow td { background: #12261c; }
 @media (max-width: 860px) { .pc-rates { grid-template-columns: repeat(3, 1fr); } .pcard { padding: 10px 6px; } table.pc-t td:nth-child(3), table.pc-t th:nth-child(3) { display: none; } }
 
 .tagpill.tired { color: #f2c14e; border-color: #5a4a1e; }
+
+/* AI Council hand-off */
+.councilrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
+.council-btn { border-color: #b48b35 !important; color: #d6b25e !important; }
+.council-btn:hover { background: rgba(214, 178, 94, 0.12) !important; }

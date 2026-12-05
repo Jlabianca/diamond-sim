@@ -794,7 +794,7 @@
         <div><div class="k">Book price</div><div class="v">${m.book ? amFromDec(m.book) : "–"}</div><div class="s">${slip.sgp != null ? "the book's same-game price you entered" : m.book ? "each leg's odds multiplied" : "enter each leg's odds, or the book's parlay price:"} <label>Parlay price <input type="number" step="1" id="sgpIn" placeholder="+600" value="${slip.sgp != null ? slip.sgp : ""}"></label></div></div>
         <div><div class="k">Expected value</div><div class="v ${m.ev == null ? "" : m.ev >= 0 ? "pos" : "neg"}">${m.ev == null ? "–" : (m.ev >= 0 ? "+" : "") + (m.ev * 100).toFixed(1) + "%"}</div><div class="s">${m.ev == null ? "needs a book price" : `per $1: model says ${m.ev >= 0 ? "profit" : "loss"} of $${Math.abs(m.ev).toFixed(2)} on average`}</div></div>
       </div>` : `<p class="dim">Simulating the games in this parlay…</p>`;
-    $("slipBody").innerHTML = h + sum + `<div class="slipbtns"><button id="slipSharpen" title="Re-run every game in the parlay 20,000 times for a tighter estimate">Sharpen (20,000 sims)</button><button id="slipClear">Clear parlay</button>
+    $("slipBody").innerHTML = h + sum + `<div class="slipbtns"><button id="slipSharpen" title="Re-run every game in the parlay 20,000 times for a tighter estimate">Sharpen (20,000 sims)</button><button id="slipClear">Clear parlay</button>${ready ? `<button id="slipCouncil" class="council-btn" title="Ask several AIs about this parlay, with the model's prices attached">🏛 Ask the Council</button>` : ""}
       <span class="dim small">Same-game legs are scored together inside each simulated game, so correlation is built in. Different games multiply. Pushes count as misses.</span></div>`;
     $("slipBody").classList.toggle("hidden", !slip.open);
     $("slipToggle").onclick = () => { slip.open = !slip.open; saveSlip(); renderSlip(); };
@@ -803,6 +803,7 @@
     const sg = $("sgpIn"); if (sg) sg.onchange = () => { slip.sgp = num(sg.value); saveSlip(); renderSlip(); };
     $("slipClear").onclick = () => { slip.legs = []; slip.groups = {}; slip.sgp = null; saveSlip(); renderSlip(); };
     $("slipSharpen").onclick = () => sharpen(20000);
+    if ($("slipCouncil")) $("slipCouncil").onclick = () => councilSlip(m);
     if (m.missing.some((x) => x)) simMissing();
   }
   function pruneGroups() { for (const gk in slip.groups) if (!slip.legs.some((l) => l.gkey === gk)) delete slip.groups[gk]; }
@@ -835,6 +836,57 @@
   function pUnder(sorted, line) { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < line) lo = m + 1; else hi = m; } return lo / sorted.length; }
   const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
   const fmtLine = (x) => (x > 0 ? "+" + x : String(x));
+
+  // ---------------- AI Council hand-off ----------------
+  // Opens Joe's AI Council (jlabianca.github.io/ai-council) with this model's numbers attached.
+  // The data rides in the URL hash, so nothing is sent anywhere until a search is run there.
+  const COUNCIL_URL = "https://jlabianca.github.io/ai-council/";
+  const MODEL_NOTE = "About this model: in a 751-game backtest it picked 55.4% of winners and its win probabilities were only slightly better than a home-team baseline (Brier 0.244 vs 0.249); player-prop percentages match how often props actually hit, but it does not beat the market, so treat gaps vs. the book as reasons to check news (lineups, weather, bullpen usage), not as bets on their own.";
+  function askCouncil(question, context) {
+    const payload = { question, context: String(context).slice(0, 7500), source: "Diamond Sim", ts: Date.now() };
+    window.open(COUNCIL_URL + "#handoff=" + encodeURIComponent(JSON.stringify(payload)), "_blank", "noopener");
+  }
+  function gameContext() {
+    const r = projResult, n = r.n, A = cur.away, H = cur.home, L = [];
+    const margin = r.home.map((h, i) => h - r.away[i]), total = r.home.map((h, i) => h + r.away[i]);
+    const f5m = r.f5h.map((h, i) => h - r.f5a[i]), f5t = r.f5h.map((h, i) => h + r.f5a[i]);
+    const pH = r.wins.home / n, pA = 1 - pH, nrfi = r.inn1.filter((x) => x === 0).length / n;
+    const book = (ml) => { const q = implied(ml); return q == null ? "" : ` vs. book ${ml > 0 ? "+" + ml : ml} (${pct(q)})`; };
+    L.push(`${A} @ ${H}${cur.sched ? ", " + fmtDay(cur.sched.date) + (cur.sched.start ? " " + startTime(cur.sched.start) : "") : ""}${$("neutralChk").checked ? " (neutral site)" : ""}. ${n.toLocaleString()} simulations.`);
+    const sp = (side) => { const p = Object.values(r.players).find((x) => x.kind === "P" && x.role === "SP" && x.team === (side === "away" ? A : H)); return p; };
+    for (const side of ["away", "home"]) {
+      const p = sp(side); if (!p) continue;
+      L.push(`${side === "away" ? A : H} starter: ${p.name}, projected ${meanOf(p.d.pk).toFixed(1)} K, ${meanOf(p.d.outs).toFixed(1)} outs, ${meanOf(p.d.ph).toFixed(1)} hits and ${meanOf(p.d.er).toFixed(1)} earned runs allowed, ${Math.round(meanOf(p.d.pc))} pitches; win ${pct(meanOf(p.d.w))}.`);
+    }
+    L.push(`Win chance: ${A} ${pct(pA)} (fair ${american(pA)})${book(num($("mMlA").value))}, ${H} ${pct(pH)} (fair ${american(pH)})${book(num($("mMlH").value))}.`);
+    L.push(`Average score: ${A} ${meanOf(r.away).toFixed(2)}, ${H} ${meanOf(r.home).toFixed(2)} (total ${meanOf(total).toFixed(2)}). Extra innings ${pct(meanOf(r.extra))}.`);
+    const rl = num($("mRl").value);
+    if (rl != null) { const c = margin.filter((m) => m + rl > 0).length / n; L.push(`Run line ${H} ${fmtLine(rl)}: ${H} covers ${pct(c)}, ${A} ${fmtLine(-rl)} covers ${pct(margin.filter((m) => m + rl < 0).length / n)}.`); }
+    const tl = num($("mTotal").value);
+    if (tl != null) L.push(`Market total ${tl}: over ${pct(total.filter((t) => t > tl).length / n)}, under ${pct(total.filter((t) => t < tl).length / n)}.`);
+    L.push(`First 5 innings: ${A} ${pct(f5m.filter((x) => x < 0).length / n)}, ${H} ${pct(f5m.filter((x) => x > 0).length / n)}, tie ${pct(f5m.filter((x) => x === 0).length / n)}; average F5 total ${meanOf(f5t).toFixed(2)}.`);
+    L.push(`NRFI ${pct(nrfi)} (fair ${american(nrfi)}), YRFI ${pct(1 - nrfi)}.`);
+    for (const t of [A, H]) {
+      const bats = Object.values(r.players).filter((p) => p.kind === "B" && p.team === t).sort((a, b) => meanOf(b.d.hrr) - meanOf(a.d.hrr)).slice(0, 4);
+      if (bats.length) L.push(`${t} top bats (projected): ` + bats.map((p) => `${p.name} ${meanOf(p.d.hrr).toFixed(2)} H+R+RBI, 1+ hit ${pct(pOver(p.d.h, 0.5))}, HR ${pct(pOver(p.d.hr, 0.5))}`).join("; ") + ".");
+    }
+    const outs = [...outSet].map((id) => P(id)).filter((p) => p && p.name && p.name !== "?").map((p) => p.name);
+    if (outs.length) L.push(`Treated as unavailable in the sim: ${outs.slice(0, 12).join(", ")}${outs.length > 12 ? "…" : ""}.`);
+    L.push(MODEL_NOTE);
+    return L.join("\n");
+  }
+  function councilSlip(m) {
+    const L = ["My parlay:"], byG = {};
+    slip.legs.forEach((l, i) => (byG[l.gkey] = byG[l.gkey] || []).push([l, i]));
+    for (const gk in byG) {
+      L.push(`${(slip.groups[gk] || {}).label || gk}${resCache[gk] ? ` (${resCache[gk].n.toLocaleString()} sims)` : ""}:`);
+      for (const [l, i] of byG[gk]) L.push(`- ${legLabel(l)}: model ${m.legP[i] == null ? "n/a" : pct(m.legP[i])}${l.book != null ? `, book ${l.book > 0 ? "+" + l.book : l.book}` : ""}`);
+    }
+    L.push(`All legs hit: ${pct(m.joint)} (fair ${amFromDec(m.joint > 0 ? 1 / m.joint : null)}). Legs multiplied: ${pct(m.naive)}; correlation ${(m.naive > 0 ? m.joint / m.naive : 1).toFixed(2)}x (same-game legs are scored together inside each simulated game).`);
+    if (m.book) L.push(`Book price: ${amFromDec(m.book)}${m.ev != null ? `; model EV ${(m.ev * 100).toFixed(1)}%` : ""}.`);
+    L.push("", MODEL_NOTE);
+    askCouncil(`Is this ${slip.legs.length > 1 ? slip.legs.length + "-leg parlay" : "bet"} worth playing? Check each leg against today's news (confirmed lineups, starting pitchers, weather, bullpen usage, line moves), say which legs to keep or cut, and compare with my simulator's numbers.`, L.join("\n"));
+  }
 
   function renderProjections() {
     const r = projResult, n = r.n, A = cur.away, H = cur.home;
@@ -886,6 +938,7 @@
     hist($("totalChart"), total, 0, 24, 1, tl, 2, tl != null ? `o/u ${tl}` : "");
     $("teamFilter").innerHTML = `<option value="">Both</option><option>${A}</option><option>${H}</option>`;
     $("projOut").classList.remove("hidden");
+    $("btnCouncil").onclick = () => askCouncil(`Should I bet ${A} @ ${H}? Give your pick for the moneyline, the run line and the total, and the best player prop (batter or pitcher) in this game. Compare your view with my simulator's numbers.`, gameContext());
     renderProps();
   }
   function hist(svg, data, lo, hi, bw0, mark, tickEvery, markLabel) {
